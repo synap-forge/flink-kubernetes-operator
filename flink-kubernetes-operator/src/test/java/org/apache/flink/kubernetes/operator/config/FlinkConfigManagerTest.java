@@ -224,7 +224,7 @@ public class FlinkConfigManagerTest {
                     confDir.resolve(GlobalConfiguration.FLINK_CONF_FILENAME),
                     List.of("kubernetes.operator.reconcile.interval: 15 s", "foo: 1"));
             Files.write(
-                    confOverrideDir.resolve(GlobalConfiguration.LEGACY_FLINK_CONF_FILENAME),
+                    confOverrideDir.resolve("flink-conf.yaml"),
                     List.of("kubernetes.operator.reconcile.interval: 30 s", "bar: 2"));
 
             Map<String, String> systemEnv = new HashMap<>(originalEnv);
@@ -242,8 +242,6 @@ public class FlinkConfigManagerTest {
             assertEquals("2", conf.toMap().get("bar"));
             // Settings only present in the operator configuration are kept
             assertEquals("1", conf.toMap().get("foo"));
-            // The operator configuration is loaded last, so its format decides how values parse
-            assertTrue(GlobalConfiguration.isStandardYaml());
         } finally {
             TestUtils.setEnv(originalEnv);
         }

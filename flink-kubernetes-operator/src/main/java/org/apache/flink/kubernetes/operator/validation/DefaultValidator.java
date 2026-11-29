@@ -21,6 +21,7 @@ import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.autoscaler.config.AutoScalerOptions;
 import org.apache.flink.autoscaler.validation.AutoscalerValidator;
 import org.apache.flink.configuration.CheckpointingOptions;
+import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.HighAvailabilityOptions;
 import org.apache.flink.configuration.JobManagerOptions;
@@ -394,8 +395,23 @@ public class DefaultValidator implements FlinkResourceValidator {
 
     private Optional<String> validateJmMemoryConfig(Configuration conf) {
         try {
-            JobManagerProcessUtils.processSpecFromConfigWithNewOptionToInterpretLegacyHeap(
-                    conf, JobManagerOptions.JVM_HEAP_MEMORY);
+            final Configuration memoryConfig = new Configuration(conf);
+            if (!memoryConfig.contains(JobManagerOptions.JVM_HEAP_MEMORY)) {
+                conf.getOptional(
+                                ConfigOptions.key("jobmanager.heap.size")
+                                        .memoryType()
+                                        .noDefaultValue())
+                        .or(
+                                () ->
+                                        conf.getOptional(
+                                                        ConfigOptions.key("jobmanager.heap.mb")
+                                                                .intType()
+                                                                .noDefaultValue())
+                                                .map(MemorySize::ofMebiBytes))
+                        .ifPresent(
+                                size -> memoryConfig.set(JobManagerOptions.JVM_HEAP_MEMORY, size));
+            }
+            JobManagerProcessUtils.processSpecFromConfig(memoryConfig);
         } catch (Exception e) {
             return Optional.of(
                     "JobManager resource memory must be defined using `spec.jobManager.resource.memory`"

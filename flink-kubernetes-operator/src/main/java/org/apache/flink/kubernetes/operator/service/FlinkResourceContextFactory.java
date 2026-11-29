@@ -154,17 +154,19 @@ public class FlinkResourceContextFactory implements AutoCloseable {
     protected FlinkService getFlinkService(FlinkResourceContext<?> ctx) {
         var deploymentMode = ctx.getDeploymentMode();
         return switch (deploymentMode) {
-            case NATIVE -> new NativeFlinkService(
-                    ctx.getKubernetesClient(),
-                    artifactManager,
-                    clientExecutorService,
-                    ctx.getOperatorConfig(),
-                    eventRecorder);
-            case STANDALONE -> new StandaloneFlinkService(
-                    ctx.getKubernetesClient(),
-                    artifactManager,
-                    clientExecutorService,
-                    ctx.getOperatorConfig());
+            case NATIVE ->
+                    new NativeFlinkService(
+                            ctx.getKubernetesClient(),
+                            artifactManager,
+                            clientExecutorService,
+                            ctx.getOperatorConfig(),
+                            eventRecorder);
+            case STANDALONE ->
+                    new StandaloneFlinkService(
+                            ctx.getKubernetesClient(),
+                            artifactManager,
+                            clientExecutorService,
+                            ctx.getOperatorConfig());
         };
     }
 

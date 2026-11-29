@@ -125,7 +125,7 @@ jobs:
     name: maven build
     strategy:
       matrix:
-        java-version: [ 17, 21 ]
+        java-version: [ 25 ]
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK ${{ matrix.java-version }}
@@ -168,7 +168,7 @@ jobs:
     strategy:
       matrix:
         http-client: [ "okhttp", "jdk", "jetty", "vertx" ]
-        java-version: [ "17", "21" ]
+        java-version: [ "25" ]
     uses: ./.github/workflows/e2e.yaml
     with:
       java-version: ${{ matrix.java-version }}
@@ -179,7 +179,7 @@ jobs:
     name: Smoke test (Helm 4)
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: "17"
+      java-version: "25"
       flink-version: "v1_20"
       test: test_application_operations.sh
       helm-version: "v4.1.1"
@@ -189,7 +189,7 @@ jobs:
     strategy:
       matrix:
         http-client: [ "okhttp" ]
-        java-version: [ "17"]
+        java-version: [ "25" ]
         flink-version:
           - "v2_2"
           - "v2_1"
@@ -201,7 +201,8 @@ jobs:
       flink-version: ${{ matrix.flink-version }}
       http-client: ${{ matrix.http-client }}
       test: test_application_operations.sh
-      append-java-version: true
+      # The operator needs Java 25; older workloads keep their release's supported JVM.
+      append-java-version: false
   e2e_namespace_tests:
     name: Alternative namespace tests
     needs: e2e_smoke_test
@@ -231,7 +232,7 @@ jobs:
 
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       namespace: "flink"
@@ -265,7 +266,7 @@ jobs:
             test: test_autoscaler.sh
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       mode: ${{ matrix.mode }}
@@ -286,7 +287,7 @@ jobs:
           - test_logback_logging.sh
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       mode: ${{ matrix.mode }}

@@ -25,7 +25,6 @@ import org.apache.flink.api.java.tuple.Tuple4;
 import org.apache.flink.client.program.rest.RestClusterClient;
 import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
-import org.apache.flink.configuration.GlobalConfiguration;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.core.execution.SavepointFormatType;
@@ -1130,29 +1129,22 @@ public class AbstractFlinkServiceTest {
     @Test
     public void removeOperatorConfigsKeepsTypedValuesTest() {
         // Simulate an operator process running on standard config.yaml.
-        boolean previousDialect = GlobalConfiguration.isStandardYaml();
-        GlobalConfiguration.setStandardYaml(true);
-        try {
-            var jars = List.of("local:///opt/flink/job.jar");
-            var deployConfig = new Configuration(true);
-            deployConfig.set(PipelineOptions.JARS, jars);
-            deployConfig.setString("kubernetes.operator.myKey", "v");
+        var jars = List.of("local:///opt/flink/job.jar");
+        var deployConfig = new Configuration();
+        deployConfig.set(PipelineOptions.JARS, jars);
+        deployConfig.setString("kubernetes.operator.myKey", "v");
 
-            var newConf = AbstractFlinkService.removeOperatorConfigs(deployConfig);
+        var newConf = AbstractFlinkService.removeOperatorConfigs(deployConfig);
 
-            assertFalse(newConf.containsKey("kubernetes.operator.myKey"));
-            // Typed values must survive so write boundaries can render them per Flink version.
-            assertEquals(jars, newConf.get(PipelineOptions.JARS));
-            assertEquals(
-                    Map.of("pipeline.jars", "local:///opt/flink/job.jar"),
-                    AbstractFlinkService.configToMapWithVersionDialect(
-                            newConf, FlinkVersion.v1_20));
-            assertEquals(
-                    Map.of("pipeline.jars", "['local:///opt/flink/job.jar']"),
-                    AbstractFlinkService.configToMapWithVersionDialect(newConf, FlinkVersion.v2_0));
-        } finally {
-            GlobalConfiguration.setStandardYaml(previousDialect);
-        }
+        assertFalse(newConf.containsKey("kubernetes.operator.myKey"));
+        // Typed values must survive so write boundaries can render them per Flink version.
+        assertEquals(jars, newConf.get(PipelineOptions.JARS));
+        assertEquals(
+                Map.of("pipeline.jars", "local:///opt/flink/job.jar"),
+                AbstractFlinkService.configToMapWithVersionDialect(newConf, FlinkVersion.v1_20));
+        assertEquals(
+                Map.of("pipeline.jars", "['local:///opt/flink/job.jar']"),
+                AbstractFlinkService.configToMapWithVersionDialect(newConf, FlinkVersion.v2_0));
     }
 
     @Test
@@ -1195,6 +1187,7 @@ public class AbstractFlinkServiceTest {
                         0,
                         0,
                         0L,
+                        0,
                         0,
                         0,
                         ResourceProfile.UNKNOWN,

@@ -20,6 +20,7 @@ package org.apache.flink.autoscaler.topology;
 import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.jobgraph.jsonplan.JsonPlanGenerator;
+import org.apache.flink.runtime.rest.util.RestMapperUtils;
 import org.apache.flink.runtime.scheduler.SchedulerBase;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
@@ -64,7 +65,9 @@ public class JobTopologyTest {
         map2.print().name("sink3").setParallelism(6);
 
         var jobGraph = env.getStreamGraph().getJobGraph();
-        var jsonPlan = JsonPlanGenerator.generatePlan(jobGraph);
+        var jsonPlan =
+                RestMapperUtils.getStrictObjectMapper()
+                        .writeValueAsString(JsonPlanGenerator.generatePlan(jobGraph));
 
         var vertices = new HashMap<String, JobVertexID>();
         var maxParallelism = new HashMap<JobVertexID, Integer>();
