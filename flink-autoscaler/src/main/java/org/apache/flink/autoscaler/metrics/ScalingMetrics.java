@@ -26,10 +26,11 @@ import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedMetric;
 import org.apache.flink.runtime.rest.messages.job.metrics.Metric;
 
-import org.apache.commons.math3.util.Precision;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -267,7 +268,11 @@ public class ScalingMetrics {
     }
 
     public static double roundMetric(double value) {
-        double rounded = Precision.round(value, 3);
+        if (!Double.isFinite(value)) {
+            return value;
+        }
+        final double rounded =
+                BigDecimal.valueOf(value).setScale(3, RoundingMode.HALF_UP).doubleValue();
         // Never round down to 0, return original value instead
         return rounded == 0 ? value : rounded;
     }

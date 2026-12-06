@@ -16,8 +16,10 @@
 # limitations under the License.
 ################################################################################
 # Build
-ARG JAVA_VERSION=17
-FROM maven:3.8.8-eclipse-temurin-${JAVA_VERSION} AS build
+ARG JAVA_VERSION=25
+FROM scratch AS flink-artifacts
+
+FROM maven:3.9.11-eclipse-temurin-${JAVA_VERSION} AS build
 ARG SKIP_TESTS=true
 ARG HTTP_CLIENT=okhttp
 
@@ -25,7 +27,11 @@ WORKDIR /app
 
 COPY . .
 
-RUN --mount=type=cache,target=/root/.m2 mvn -ntp clean install -pl flink-kubernetes-standalone,flink-kubernetes-operator-api,flink-kubernetes-operator,flink-autoscaler,flink-kubernetes-webhook -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
+RUN --mount=type=bind,from=flink-artifacts,target=/opt/local-flink-artifacts \
+    --mount=type=cache,target=/root/.m2 \
+    mkdir -p /root/.m2/repository/org/apache/flink && \
+    cp -R /opt/local-flink-artifacts/. /root/.m2/repository/org/apache/flink/ && \
+    mvn -ntp -nsu clean install -pl flink-kubernetes-webhook -am -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
 
 RUN cd /app/tools/license; mkdir jars; cd jars; \
     cp /app/flink-kubernetes-operator/target/flink-kubernetes-operator-*-shaded.jar . && \

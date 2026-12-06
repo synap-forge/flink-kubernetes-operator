@@ -20,8 +20,10 @@ package org.apache.flink.kubernetes.operator.config;
 
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.autoscaler.config.AutoScalerOptions;
+import org.apache.flink.configuration.ConfigConstants;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.ConfigurationFileMigrationUtils;
 import org.apache.flink.configuration.GlobalConfiguration;
 import org.apache.flink.kubernetes.operator.api.FlinkDeployment;
 import org.apache.flink.kubernetes.operator.api.FlinkStateSnapshot;
@@ -47,6 +49,8 @@ import org.apache.commons.lang3.ObjectUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -458,15 +462,20 @@ public class FlinkConfigManager implements AutoCloseable {
 
     @VisibleForTesting
     protected static Configuration loadGlobalConfiguration(Optional<String> confOverrideDir) {
-        if (confOverrideDir.isPresent()) {
-            Configuration configOverrides =
-                    GlobalConfiguration.loadConfiguration(confOverrideDir.get());
-            LOG.debug(
-                    "Loading default configuration with overrides from {}", confOverrideDir.get());
-            return GlobalConfiguration.loadConfiguration(configOverrides);
+        final Configuration config =
+                EnvUtils.get(ConfigConstants.ENV_FLINK_CONF_DIR)
+                        .map(FlinkConfigManager::loadConfigDirectory)
+                        .orElseGet(GlobalConfiguration::loadConfiguration);
+        confOverrideDir.map(FlinkConfigManager::loadConfigDirectory).ifPresent(config::addAll);
+        return config;
+    }
+
+    private static Configuration loadConfigDirectory(String directory) {
+        if (Files.exists(
+                Path.of(directory, ConfigurationFileMigrationUtils.LEGACY_FLINK_CONF_FILENAME))) {
+            return ConfigurationFileMigrationUtils.migrateLegacyToStandardYamlConfig(directory);
         }
-        LOG.debug("Loading default configuration");
-        return GlobalConfiguration.loadConfiguration();
+        return GlobalConfiguration.loadConfiguration(directory);
     }
 
     private static void applyDefault(

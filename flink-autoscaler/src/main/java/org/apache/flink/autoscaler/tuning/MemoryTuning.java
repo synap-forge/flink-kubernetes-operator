@@ -30,10 +30,10 @@ import org.apache.flink.autoscaler.topology.ShipStrategy;
 import org.apache.flink.autoscaler.topology.VertexInfo;
 import org.apache.flink.autoscaler.utils.ResourceCheckUtils;
 import org.apache.flink.configuration.ConfigOption;
+import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.MemorySize;
-import org.apache.flink.configuration.NettyShuffleEnvironmentOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.configuration.UnmodifiableConfiguration;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
@@ -290,10 +290,17 @@ public class MemoryTuning {
             Configuration config,
             MemoryBudget memBudget) {
 
+        // Older clusters can override these; newer runtimes use the original defaults.
         final int buffersPerChannel =
-                config.get(NettyShuffleEnvironmentOptions.NETWORK_BUFFERS_PER_CHANNEL);
+                config.get(
+                        ConfigOptions.key("taskmanager.network.memory.buffers-per-channel")
+                                .intType()
+                                .defaultValue(2));
         final int floatingBuffers =
-                config.get(NettyShuffleEnvironmentOptions.NETWORK_EXTRA_BUFFERS_PER_GATE);
+                config.get(
+                        ConfigOptions.key("taskmanager.network.memory.floating-buffers-per-gate")
+                                .intType()
+                                .defaultValue(8));
         final long memorySegmentBytes =
                 config.get(TaskManagerOptions.MEMORY_SEGMENT_SIZE).getBytes();
 
