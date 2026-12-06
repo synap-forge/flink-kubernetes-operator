@@ -177,6 +177,22 @@ under the License.
     </dependencyManagement>
 
     <profiles>
+        <profile>
+            <id>flink-github-release</id>
+            <repositories>
+                <repository>
+                    <id>central</id>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                </repository>
+                <repository>
+                    <id>flink-github</id>
+                    <url>https://maven.pkg.github.com/synap-forge/flink</url>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
         <!--
           We're reusing the apache-release build profile defined in the Apache Parent POM,
           with one exclusion: do not run the source-release-assembly execution goal.
