@@ -112,13 +112,44 @@ jobs:
           helm --debug install flink-kubernetes-operator -n ${{ inputs.namespace }} helm/flink-kubernetes-operator --set image.repository=flink-kubernetes-operator --set image.tag=ci-latest ${{ steps.namespace-creator.outputs.EXTRA_HELM_INSTALL_ARGS }} 
           kubectl wait --for=condition=Available --timeout=120s -n ${{ inputs.namespace }} deploy/flink-kubernetes-operator
           kubectl get pods -n ${{ inputs.namespace }}
-      - name: Run Flink e2e tests
+      - name: Pre-pull Flink workload images
+        id: workload-image
         run: |
           FLINK_IMAGE=$(sed --regexp-extended 's/v([0-9]+)_([0-9]+)/flink:\1.\2/g' <<< ${{ inputs.flink-version }} )
           if [[ "${{ inputs.append-java-version }}" == "true" ]]; then
             FLINK_IMAGE=${FLINK_IMAGE}-java${{ inputs.java-version }}
           fi
-          
+          echo "flink-image=${FLINK_IMAGE}" >> "$GITHUB_OUTPUT"
+
+          # Anonymous Docker Hub pulls from parallel matrix jobs exhaust the
+          # shared rate limit (toomanyrequests -> ErrImagePull). Load the
+          # workload images into minikube first, preferring Google's Docker Hub
+          # mirror; pods use IfNotPresent, so kubelet reuses the local image.
+          eval "$(minikube -p minikube docker-env)"
+          pull_image() {
+            local image=$1 attempt
+            for attempt in 1 2 3 4 5; do
+              if docker pull "mirror.gcr.io/library/${image}"; then
+                docker tag "mirror.gcr.io/library/${image}" "${image}"
+                return 0
+              fi
+              if docker pull "docker.io/library/${image}"; then
+                return 0
+              fi
+              echo "Pull of ${image} failed (attempt ${attempt}/5); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            echo "::error::Could not pull ${image} from mirror.gcr.io or Docker Hub"
+            return 1
+          }
+          pull_image "${FLINK_IMAGE}"
+          if [[ "${{ inputs.test }}" == "test_batch_job.sh" ]]; then
+            pull_image busybox:1.35.0
+          fi
+      - name: Run Flink e2e tests
+        run: |
+          FLINK_IMAGE=${{ steps.workload-image.outputs.flink-image }}
+
           EXAMPLES_JAR="https://repo1.maven.org/maven2/org/apache/flink/flink-examples-streaming_2.12/1.14.4/flink-examples-streaming_2.12-1.14.4.jar"
           if [[ ${{ inputs.flink-version }} == v2* ]]; then
             EXAMPLES_JAR="https://repo1.maven.org/maven2/org/apache/flink/flink-examples-streaming/2.0.0/flink-examples-streaming-2.0.0.jar"
