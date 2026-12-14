@@ -164,11 +164,15 @@ jobs:
         run: |
           FLINK_IMAGE=${{ steps.workload-image.outputs.flink-image }}
 
-          EXAMPLES_JAR="https://repo1.maven.org/maven2/org/apache/flink/flink-examples-streaming_2.12/1.14.4/flink-examples-streaming_2.12-1.14.4.jar"
+          # The operator downloads session-job JARs at runtime; use Google's
+          # Maven Central mirror because repo1.maven.org returns HTTP 429 to
+          # parallel CI jobs. The mirror serves byte-identical artifacts.
+          MAVEN_CENTRAL_MIRROR="https://maven-central.storage-download.googleapis.com/maven2"
+          EXAMPLES_JAR="${MAVEN_CENTRAL_MIRROR}/org/apache/flink/flink-examples-streaming_2.12/1.14.4/flink-examples-streaming_2.12-1.14.4.jar"
           if [[ ${{ inputs.flink-version }} == v2* ]]; then
-            EXAMPLES_JAR="https://repo1.maven.org/maven2/org/apache/flink/flink-examples-streaming/2.0.0/flink-examples-streaming-2.0.0.jar"
+            EXAMPLES_JAR="${MAVEN_CENTRAL_MIRROR}/org/apache/flink/flink-examples-streaming/2.0.0/flink-examples-streaming-2.0.0.jar"
           elif [[ "${{ inputs.test }}" == "test_batch_job.sh" ]]; then
-            EXAMPLES_JAR="https://repo1.maven.org/maven2/org/apache/flink/flink-examples-streaming/1.20.4/flink-examples-streaming-1.20.4.jar"
+            EXAMPLES_JAR="${MAVEN_CENTRAL_MIRROR}/org/apache/flink/flink-examples-streaming/1.20.4/flink-examples-streaming-1.20.4.jar"
           fi
           ESCAPED_EXAMPLES_JAR=$(printf '%s\n' "$EXAMPLES_JAR" | sed -e 's/[\/&]/\\&/g')
           
