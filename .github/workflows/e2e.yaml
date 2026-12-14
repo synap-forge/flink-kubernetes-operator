@@ -85,7 +85,21 @@ jobs:
           eval $(minikube -p minikube docker-env)
           JAVA_VERSION=${{ inputs.java-version }}
           HTTP_CLIENT=${{ inputs.http-client }}
-          docker build --progress=plain --no-cache -f ./Dockerfile -t flink-kubernetes-operator:ci-latest --progress plain --build-arg JAVA_VERSION="${JAVA_VERSION:-11}" --build-arg HTTP_CLIENT="${HTTP_CLIENT:-okhttp}" .
+          # Resolve Maven Central through a mirror and retry, because parallel
+          # matrix builds otherwise hit repo.maven.apache.org HTTP 429 limits.
+          for attempt in 1 2 3; do
+            if docker build --progress=plain --no-cache -f ./Dockerfile -t flink-kubernetes-operator:ci-latest \
+                --build-arg JAVA_VERSION="${JAVA_VERSION:-11}" --build-arg HTTP_CLIENT="${HTTP_CLIENT:-okhttp}" \
+                --build-arg MAVEN_SETTINGS=tools/ci/google-mirror-settings.xml .; then
+              break
+            fi
+            if [[ $attempt == 3 ]]; then
+              echo "::error::Operator image build failed after 3 attempts"
+              exit 1
+            fi
+            echo "Image build failed (attempt ${attempt}/3); retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
           if [[ "$JAVA_VERSION" == 17 && "$HTTP_CLIENT" == okhttp ]]; then
             docker save -o "$RUNNER_TEMP/operator-image.tar" flink-kubernetes-operator:ci-latest
           fi
