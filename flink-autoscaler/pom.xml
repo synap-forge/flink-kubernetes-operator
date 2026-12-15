@@ -37,7 +37,8 @@ under the License.
             --add-opens=java.base/java.lang=ALL-UNNAMED
         </surefire.module.config>
         <testcontainers.version>2.0.5</testcontainers.version>
-        <kafka.connector.version>3.3.0-1.20</kafka.connector.version>
+        <kafka.connector.version>5.1.0-2.3</kafka.connector.version>
+        <!-- No Flink 2.x release of the Pulsar connector exists yet; 4.2.0-1.20 is the latest. -->
         <pulsar.connector.version>4.2.0-1.20</pulsar.connector.version>
     </properties>
 
