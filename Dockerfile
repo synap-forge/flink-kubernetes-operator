@@ -22,6 +22,8 @@ FROM scratch AS flink-artifacts
 FROM maven:3.9.11-eclipse-temurin-${JAVA_VERSION} AS build
 ARG SKIP_TESTS=true
 ARG HTTP_CLIENT=okhttp
+# Optional Maven settings file, relative to the build context (e.g. a CI mirror).
+ARG MAVEN_SETTINGS=
 
 WORKDIR /app
 
@@ -31,7 +33,7 @@ RUN --mount=type=bind,from=flink-artifacts,target=/opt/local-flink-artifacts \
     --mount=type=cache,target=/root/.m2 \
     mkdir -p /root/.m2/repository/org/apache/flink && \
     cp -R /opt/local-flink-artifacts/. /root/.m2/repository/org/apache/flink/ && \
-    mvn -ntp -nsu clean install -pl flink-kubernetes-webhook -am -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
+    mvn -ntp -nsu ${MAVEN_SETTINGS:+-s "$MAVEN_SETTINGS"} clean install -pl flink-kubernetes-webhook -am -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
 
 RUN cd /app/tools/license; mkdir jars; cd jars; \
     cp /app/flink-kubernetes-operator/target/flink-kubernetes-operator-*-shaded.jar . && \
