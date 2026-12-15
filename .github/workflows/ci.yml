@@ -32,6 +32,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  # Read the Flink fork's published Maven packages (flink-github-release profile).
+  packages: read
+
 env:
   HELM_CHART_DIR: helm
   FLINK_OPERATOR_CHART: flink-kubernetes-operator
@@ -136,6 +141,16 @@ jobs:
           java-version: ${{ matrix.java-version }}
           distribution: 'temurin'
           cache: 'maven'
+      - name: Configure Maven for the published Flink release
+        env:
+          FLINK_PACKAGES_USER: ${{ vars.FLINK_PACKAGES_USER || github.actor }}
+          FLINK_PACKAGES_TOKEN: ${{ secrets.FLINK_PACKAGES_READ_TOKEN || github.token }}
+          # Keep in sync with the operator-flink-version default in e2e.yaml.
+          OPERATOR_FLINK_VERSION: "2.3.0-jdk25.2"
+        run: |
+          tools/ci/write-maven-settings.sh "$RUNNER_TEMP/maven-settings.xml"
+          # Maven 3.9+ reads MAVEN_ARGS, so every mvn call in this job picks these up.
+          echo "MAVEN_ARGS=-s $RUNNER_TEMP/maven-settings.xml -Pflink-github-release -Dflink.version=$OPERATOR_FLINK_VERSION" >> "$GITHUB_ENV"
       - name: Build with Maven
         run: |
           mvn -B clean install javadoc:javadoc -Pgenerate-docs

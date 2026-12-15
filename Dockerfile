@@ -24,16 +24,27 @@ ARG SKIP_TESTS=true
 ARG HTTP_CLIENT=okhttp
 # Optional Maven settings file, relative to the build context (e.g. a CI mirror).
 ARG MAVEN_SETTINGS=
+# Published Flink release to build against (e.g. 2.3.0-jdk25.2). When set, the
+# flink-github-release profile resolves it from the fork's GitHub Packages registry.
+# Leave empty to use the pom's flink.version with artifacts from the flink-artifacts stage.
+ARG FLINK_VERSION=
 
 WORKDIR /app
 
 COPY . .
 
+# The optional "maven_settings" BuildKit secret (docker build --secret id=maven_settings,src=FILE)
+# carries registry credentials; it takes precedence over MAVEN_SETTINGS and is never stored in a layer.
 RUN --mount=type=bind,from=flink-artifacts,target=/opt/local-flink-artifacts \
+    --mount=type=secret,id=maven_settings \
     --mount=type=cache,target=/root/.m2 \
     mkdir -p /root/.m2/repository/org/apache/flink && \
     cp -R /opt/local-flink-artifacts/. /root/.m2/repository/org/apache/flink/ && \
-    mvn -ntp -nsu ${MAVEN_SETTINGS:+-s "$MAVEN_SETTINGS"} clean install -pl flink-kubernetes-webhook -am -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
+    SETTINGS="$MAVEN_SETTINGS"; \
+    if [ -s /run/secrets/maven_settings ]; then SETTINGS=/run/secrets/maven_settings; fi; \
+    mvn -ntp -nsu ${SETTINGS:+-s "$SETTINGS"} \
+        ${FLINK_VERSION:+-Pflink-github-release -Dflink.version="$FLINK_VERSION"} \
+        clean install -pl flink-kubernetes-webhook -am -DskipTests=$SKIP_TESTS -Dfabric8.httpclient.impl="$HTTP_CLIENT"
 
 RUN cd /app/tools/license; mkdir jars; cd jars; \
     cp /app/flink-kubernetes-operator/target/flink-kubernetes-operator-*-shaded.jar . && \

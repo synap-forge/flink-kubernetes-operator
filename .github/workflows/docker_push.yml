@@ -35,9 +35,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read
     steps:
       - name: Check out the repo
         uses: actions/checkout@v4
+
+      - name: Prepare Maven settings for the Flink release registry
+        id: maven-settings
+        env:
+          FLINK_PACKAGES_USER: ${{ vars.FLINK_PACKAGES_USER || github.actor }}
+          FLINK_PACKAGES_TOKEN: ${{ secrets.FLINK_PACKAGES_READ_TOKEN || github.token }}
+        run: |
+          tools/ci/write-maven-settings.sh "$RUNNER_TEMP/maven-settings.xml"
+          echo "file=$RUNNER_TEMP/maven-settings.xml" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         # Replaces docker/setup-qemu-action.
@@ -96,6 +106,8 @@ jobs:
           echo "bake-file=${BAKE_FILE}" >> "${GITHUB_OUTPUT}"
 
       - name: Build Docker images (supported platforms)
+        env:
+          MAVEN_SETTINGS_FILE: ${{ steps.maven-settings.outputs.file }}
         # Replaces docker/bake-action while preserving the same inputs:
         # - the checked-in docker-bake.hcl
         # - the generated metadata bake file from the previous step
