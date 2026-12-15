@@ -17,7 +17,6 @@
 
 package org.apache.flink.autoscaler.tuning;
 
-import org.apache.flink.configuration.GlobalConfiguration;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
@@ -34,28 +33,21 @@ class ConfigChangesTest {
 
     @Test
     void testOverridesSerializedInLegacyDialect() {
-        boolean previousDialect = GlobalConfiguration.isStandardYaml();
-        GlobalConfiguration.setStandardYaml(true);
-        try {
-            var globalJobParameters = new LinkedHashMap<String, String>();
-            globalJobParameters.put("k1", "v1");
-            globalJobParameters.put("k2", "v2");
-            var changes =
-                    new ConfigChanges()
-                            .addOverride(PipelineOptions.JARS, List.of("a.jar", "b.jar"))
-                            .addOverride(PipelineOptions.GLOBAL_JOB_PARAMETERS, globalJobParameters)
-                            .addOverride(
-                                    TaskManagerOptions.TOTAL_PROCESS_MEMORY,
-                                    MemorySize.ofMebiBytes(1024));
+        var globalJobParameters = new LinkedHashMap<String, String>();
+        globalJobParameters.put("k1", "v1");
+        globalJobParameters.put("k2", "v2");
+        var changes =
+                new ConfigChanges()
+                        .addOverride(PipelineOptions.JARS, List.of("a.jar", "b.jar"))
+                        .addOverride(PipelineOptions.GLOBAL_JOB_PARAMETERS, globalJobParameters)
+                        .addOverride(
+                                TaskManagerOptions.TOTAL_PROCESS_MEMORY,
+                                MemorySize.ofMebiBytes(1024));
 
-            assertThat(changes.getOverrides().get(PipelineOptions.JARS.key()))
-                    .isEqualTo("a.jar;b.jar");
-            assertThat(changes.getOverrides().get(PipelineOptions.GLOBAL_JOB_PARAMETERS.key()))
-                    .isEqualTo("k1:v1,k2:v2");
-            assertThat(changes.getOverrides().get(TaskManagerOptions.TOTAL_PROCESS_MEMORY.key()))
-                    .isEqualTo("1 gb");
-        } finally {
-            GlobalConfiguration.setStandardYaml(previousDialect);
-        }
+        assertThat(changes.getOverrides().get(PipelineOptions.JARS.key())).isEqualTo("a.jar;b.jar");
+        assertThat(changes.getOverrides().get(PipelineOptions.GLOBAL_JOB_PARAMETERS.key()))
+                .isEqualTo("k1:v1,k2:v2");
+        assertThat(changes.getOverrides().get(TaskManagerOptions.TOTAL_PROCESS_MEMORY.key()))
+                .isEqualTo("1 gb");
     }
 }

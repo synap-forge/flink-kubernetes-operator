@@ -21,9 +21,7 @@ package org.apache.flink.kubernetes.operator.utils;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.HighAvailabilityOptions;
-import org.apache.flink.runtime.dispatcher.NoOpJobGraphListener;
 import org.apache.flink.runtime.highavailability.zookeeper.CuratorFrameworkWithUnhandledErrorListener;
-import org.apache.flink.runtime.jobgraph.JobGraphTestUtils;
 import org.apache.flink.runtime.jobmanager.HighAvailabilityMode;
 import org.apache.flink.runtime.testutils.ZooKeeperTestUtils;
 import org.apache.flink.runtime.util.TestingFatalErrorHandler;
@@ -79,13 +77,7 @@ public class FlinkUtilsZookeeperHATest {
         // Create the Curator
         curator = getTestCurator(configuration).asCuratorFramework();
 
-        // Populate the HA metadata with a test JobGraph
-        var jobGraphStore = ZooKeeperUtils.createJobGraphs(curator, configuration);
-        jobGraphStore.start(NoOpJobGraphListener.INSTANCE);
-        var jobGraph = JobGraphTestUtils.emptyJobGraph();
-        jobGraph.setJobID(jobID);
-        jobGraphStore.putJobGraph(jobGraph);
-        jobGraphStore.stop();
+        curator.create().creatingParentsIfNeeded().forPath("/jobgraphs/" + jobID);
 
         // Create jobs znode
         curator.create().forPath(ZooKeeperUtils.getJobsPath());
@@ -114,7 +106,7 @@ public class FlinkUtilsZookeeperHATest {
     @Test
     public void testDeleteJobGraphInZookeeperHA() throws Exception {
         // First verify that the JobGraph exists in ZK for the test JobID
-        var jobGraphPath = configuration.get(HighAvailabilityOptions.HA_ZOOKEEPER_JOBGRAPHS_PATH);
+        var jobGraphPath = "/jobgraphs";
         assertEquals(List.of(jobID.toString()), curator.getChildren().forPath(jobGraphPath));
 
         // Now delete the JobGraph

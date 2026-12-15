@@ -27,6 +27,7 @@ import org.apache.flink.autoscaler.metrics.CollectedMetrics;
 import org.apache.flink.autoscaler.state.AutoScalerStateStore;
 import org.apache.flink.autoscaler.tuning.ConfigChanges;
 import org.apache.flink.autoscaler.utils.AutoScalerSerDeModule;
+import org.apache.flink.autoscaler.utils.LegacyConfigValues;
 import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 
@@ -297,7 +298,7 @@ public class JdbcAutoScalerStateStore<KEY, Context extends JobAutoScalerContext<
     }
 
     private static String serializeParallelismOverrides(Map<String, String> overrides) {
-        return ConfigurationUtils.convertValue(overrides, String.class, false);
+        return LegacyConfigValues.format(overrides);
     }
 
     private static Map<String, String> deserializeParallelismOverrides(String overrides) {

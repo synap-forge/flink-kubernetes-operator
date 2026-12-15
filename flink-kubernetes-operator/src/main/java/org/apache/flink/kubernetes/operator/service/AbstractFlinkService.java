@@ -23,13 +23,14 @@ import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.autoscaler.config.AutoScalerOptions;
 import org.apache.flink.autoscaler.utils.JobStatusUtils;
+import org.apache.flink.autoscaler.utils.LegacyConfigValues;
 import org.apache.flink.client.program.rest.RestClusterClient;
 import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.SecurityOptions;
-import org.apache.flink.core.execution.RestoreMode;
+import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
 import org.apache.flink.kubernetes.kubeclient.decorators.ExternalServiceDecorator;
 import org.apache.flink.kubernetes.kubeclient.decorators.FlinkConfMountDecorator;
@@ -960,7 +961,6 @@ public abstract class AbstractFlinkService implements FlinkService {
             JarRunRequestBody runRequestBody =
                     new JarRunRequestBody(
                             job.getEntryClass(),
-                            null,
                             job.getArgs() == null ? null : Arrays.asList(job.getArgs()),
                             job.getParallelism() > 0 ? job.getParallelism() : null,
                             jobID,
@@ -968,9 +968,9 @@ public abstract class AbstractFlinkService implements FlinkService {
                             savepoint,
                             flinkVersion.isEqualOrNewer(FlinkVersion.v1_20)
                                     ? null
-                                    : RestoreMode.DEFAULT,
+                                    : RecoveryClaimMode.DEFAULT,
                             flinkVersion.isEqualOrNewer(FlinkVersion.v1_20)
-                                    ? RestoreMode.DEFAULT
+                                    ? RecoveryClaimMode.DEFAULT
                                     : null,
                             conf.get(FLINK_VERSION).isEqualOrNewer(FlinkVersion.v1_17)
                                     ? configToMapWithVersionDialect(conf, flinkVersion)
@@ -1104,9 +1104,9 @@ public abstract class AbstractFlinkService implements FlinkService {
     @VisibleForTesting
     protected static Map<String, String> configToMapWithVersionDialect(
             Configuration conf, FlinkVersion flinkVersion) {
-        var copy = new Configuration(FlinkConfMountDecorator.useStandardYamlConfig(flinkVersion));
-        copy.addAll(conf);
-        return copy.toMap();
+        return FlinkConfMountDecorator.useStandardYamlConfig(flinkVersion)
+                ? conf.toMap()
+                : LegacyConfigValues.toMap(conf);
     }
 
     private void validateHaMetadataExists(Configuration conf) {

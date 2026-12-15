@@ -32,6 +32,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  # Read the Flink fork's published Maven packages (flink-github-release profile).
+  packages: read
+
 env:
   HELM_CHART_DIR: helm
   FLINK_OPERATOR_CHART: flink-kubernetes-operator
@@ -127,7 +132,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        java-version: [ 17, 21 ]
+        java-version: [ 25 ]
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK ${{ matrix.java-version }}
@@ -136,6 +141,16 @@ jobs:
           java-version: ${{ matrix.java-version }}
           distribution: 'temurin'
           cache: 'maven'
+      - name: Configure Maven for the published Flink release
+        env:
+          FLINK_PACKAGES_USER: ${{ vars.FLINK_PACKAGES_USER || github.actor }}
+          FLINK_PACKAGES_TOKEN: ${{ secrets.FLINK_PACKAGES_READ_TOKEN || github.token }}
+          # Keep in sync with the operator-flink-version default in e2e.yaml.
+          OPERATOR_FLINK_VERSION: "2.3.0-jdk25.2"
+        run: |
+          tools/ci/write-maven-settings.sh "$RUNNER_TEMP/maven-settings.xml"
+          # Maven 3.9+ reads MAVEN_ARGS, so every mvn call in this job picks these up.
+          echo "MAVEN_ARGS=-s $RUNNER_TEMP/maven-settings.xml -Pflink-github-release -Dflink.version=$OPERATOR_FLINK_VERSION" >> "$GITHUB_ENV"
       - name: Build with Maven
         run: |
           mvn -B clean install javadoc:javadoc -Pgenerate-docs
@@ -172,11 +187,11 @@ jobs:
       max-parallel: 2
       matrix:
         http-client: [ "okhttp", "jdk", "jetty", "vertx" ]
-        java-version: [ "17", "21" ]
+        java-version: [ "25" ]
     uses: ./.github/workflows/e2e.yaml
     with:
       java-version: ${{ matrix.java-version }}
-      flink-version: "v1_20"
+      flink-version: "v2_3"
       http-client: ${{ matrix.http-client }}
       test: test_application_operations.sh
   e2e_smoke_test_helm4:
@@ -184,31 +199,10 @@ jobs:
     needs: e2e_smoke_test
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: "17"
-      flink-version: "v1_20"
+      java-version: "25"
+      flink-version: "v2_3"
       test: test_application_operations.sh
       helm-version: "v4.1.1"
-  java_runtimes:
-    name: Java runtimes smoke test
-    needs: e2e_smoke_test
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        http-client: [ "okhttp" ]
-        java-version: [ "17"]
-        flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
-    uses: ./.github/workflows/e2e.yaml
-    with:
-      java-version: ${{ matrix.java-version }}
-      flink-version: ${{ matrix.flink-version }}
-      http-client: ${{ matrix.http-client }}
-      test: test_application_operations.sh
-      append-java-version: true
   e2e_namespace_tests:
     name: Alternative namespace tests
     needs: e2e_smoke_test
@@ -217,10 +211,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
          - "native"
          - "standalone"
@@ -240,7 +231,7 @@ jobs:
 
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       namespace: "flink"
@@ -253,10 +244,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
           - "native"
           - "standalone"
@@ -276,7 +264,7 @@ jobs:
             test: test_autoscaler.sh
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       mode: ${{ matrix.mode }}
@@ -288,10 +276,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
           - "native"
           - "standalone"
@@ -299,7 +284,7 @@ jobs:
           - test_logback_logging.sh
     uses: ./.github/workflows/e2e.yaml
     with:
-      java-version: 17
+      java-version: 25
       flink-version: ${{ matrix.flink-version }}
       test: ${{ matrix.test }}
       mode: ${{ matrix.mode }}

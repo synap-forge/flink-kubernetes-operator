@@ -31,14 +31,24 @@ on:
       create-namespace:
         type: boolean
         default: false
-      append-java-version:
-        type: boolean
-        default: false
+      flink-image:
+        description: Flink workload image, pinned by digest (the Java 25 runtime image published by synap-forge/flink-docker)
+        required: false
+        type: string
+        default: "ghcr.io/synap-forge/flink-docker@sha256:f3d47af84ca62a4d896cf956a5aa1ea84c4e5ba3a01a3af8c633b7c8f395629a"
+      operator-flink-version:
+        description: Published Flink release the operator is built against (GitHub Packages, flink-github-release profile)
+        required: false
+        type: string
+        default: "2.3.0-jdk25.2"
 
 jobs:
   e2e_test:
     name: ${{ inputs.test }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK ${{ inputs.java-version }}
@@ -65,32 +75,49 @@ jobs:
           kubectl get pods -A
           kubectl apply -f e2e-tests/cert-manager.yaml
           kubectl -n cert-manager wait --all=true --for=condition=Available --timeout=300s deploy
-      - name: Restore shared Java 17 okhttp operator image
+      - name: Restore shared ${{ inputs.java-version }} okhttp operator image
         id: operator-image
-        if: ${{ inputs.java-version == '17' && inputs.http-client == 'okhttp' }}
+        if: ${{ inputs.http-client == 'okhttp' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/operator-image.tar
-          key: operator-image-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-17-okhttp
+          key: operator-image-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ inputs.java-version }}-flink${{ inputs.operator-flink-version }}-okhttp
       - name: Load shared operator image into minikube
         if: steps.operator-image.outputs.cache-hit == 'true'
         run: |
           eval "$(minikube -p minikube docker-env)"
           docker load -i "$RUNNER_TEMP/operator-image.tar"
+      - name: Prepare Maven settings for the Flink release registry
+        id: maven-settings
+        if: steps.operator-image.outputs.cache-hit != 'true' && inputs.operator-flink-version != ''
+        env:
+          FLINK_PACKAGES_USER: ${{ vars.FLINK_PACKAGES_USER || github.actor }}
+          FLINK_PACKAGES_TOKEN: ${{ secrets.FLINK_PACKAGES_READ_TOKEN || github.token }}
+        run: |
+          tools/ci/write-maven-settings.sh "$RUNNER_TEMP/maven-settings.xml"
       - name: Build image
         if: steps.operator-image.outputs.cache-hit != 'true'
+        env:
+          OPERATOR_FLINK_VERSION: ${{ inputs.operator-flink-version }}
         run: |
           export SHELL=/bin/bash
           export DOCKER_BUILDKIT=1
           eval $(minikube -p minikube docker-env)
           JAVA_VERSION=${{ inputs.java-version }}
           HTTP_CLIENT=${{ inputs.http-client }}
+          # The settings file (mirror + registry credentials) is passed as a BuildKit secret.
+          SECRET_ARGS=()
+          if [[ -f "$RUNNER_TEMP/maven-settings.xml" ]]; then
+            SECRET_ARGS=(--secret "id=maven_settings,src=$RUNNER_TEMP/maven-settings.xml")
+          fi
           # Resolve Maven Central through a mirror and retry, because parallel
           # matrix builds otherwise hit repo.maven.apache.org HTTP 429 limits.
           for attempt in 1 2 3; do
             if docker build --progress=plain --no-cache -f ./Dockerfile -t flink-kubernetes-operator:ci-latest \
                 --build-arg JAVA_VERSION="${JAVA_VERSION:-11}" --build-arg HTTP_CLIENT="${HTTP_CLIENT:-okhttp}" \
-                --build-arg MAVEN_SETTINGS=tools/ci/google-mirror-settings.xml .; then
+                --build-arg MAVEN_SETTINGS=tools/ci/google-mirror-settings.xml \
+                --build-arg FLINK_VERSION="$OPERATOR_FLINK_VERSION" \
+                "${SECRET_ARGS[@]}" .; then
               break
             fi
             if [[ $attempt == 3 ]]; then
@@ -100,7 +127,7 @@ jobs:
             echo "Image build failed (attempt ${attempt}/3); retrying in $((attempt * 60))s"
             sleep $((attempt * 60))
           done
-          if [[ "$JAVA_VERSION" == 17 && "$HTTP_CLIENT" == okhttp ]]; then
+          if [[ "$HTTP_CLIENT" == okhttp ]]; then
             docker save -o "$RUNNER_TEMP/operator-image.tar" flink-kubernetes-operator:ci-latest
           fi
       - name: Create ${{ inputs.namespace }} == ${{ inputs.create-namespace }}
@@ -129,10 +156,7 @@ jobs:
       - name: Pre-pull Flink workload images
         id: workload-image
         run: |
-          FLINK_IMAGE=$(sed --regexp-extended 's/v([0-9]+)_([0-9]+)/flink:\1.\2/g' <<< ${{ inputs.flink-version }} )
-          if [[ "${{ inputs.append-java-version }}" == "true" ]]; then
-            FLINK_IMAGE=${FLINK_IMAGE}-java${{ inputs.java-version }}
-          fi
+          FLINK_IMAGE="${{ inputs.flink-image }}"
           echo "flink-image=${FLINK_IMAGE}" >> "$GITHUB_OUTPUT"
 
           # Anonymous Docker Hub pulls from parallel matrix jobs exhaust the
@@ -140,6 +164,19 @@ jobs:
           # workload images into minikube first, preferring Google's Docker Hub
           # mirror; pods use IfNotPresent, so kubelet reuses the local image.
           eval "$(minikube -p minikube docker-env)"
+          # The Flink workload image is public on GHCR and pinned by digest; pull it directly.
+          pull_registry_image() {
+            local image=$1 attempt
+            for attempt in 1 2 3 4 5; do
+              if docker pull "${image}"; then
+                return 0
+              fi
+              echo "Pull of ${image} failed (attempt ${attempt}/5); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            echo "::error::Could not pull ${image}"
+            return 1
+          }
           pull_image() {
             local image=$1 attempt
             for attempt in 1 2 3 4 5; do
@@ -156,7 +193,7 @@ jobs:
             echo "::error::Could not pull ${image} from mirror.gcr.io or Docker Hub"
             return 1
           }
-          pull_image "${FLINK_IMAGE}"
+          pull_registry_image "${FLINK_IMAGE}"
           if [[ "${{ inputs.test }}" == "test_batch_job.sh" ]]; then
             pull_image busybox:1.35.0
           fi
@@ -178,7 +215,7 @@ jobs:
           
           echo FLINK_IMAGE=${FLINK_IMAGE}
           echo EXAMPLES_JAR=${EXAMPLES_JAR}
-          sed -i "s/image: flink:.*/image: ${FLINK_IMAGE}/" e2e-tests/data/*.yaml
+          sed -i "s|image: flink:.*|image: ${FLINK_IMAGE}|" e2e-tests/data/*.yaml
           sed -i "s/flinkVersion: .*/flinkVersion: ${{ inputs.flink-version }}/" e2e-tests/data/*.yaml
           sed -i "s/mode: .*/mode: ${{ inputs.mode }}/" e2e-tests/data/*.yaml
           sed -i "s/STREAMING_EXAMPLES_JAR_URL/${ESCAPED_EXAMPLES_JAR}/" e2e-tests/data/*.yaml

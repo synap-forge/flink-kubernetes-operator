@@ -19,6 +19,7 @@
 package org.apache.flink.kubernetes.kubeclient.decorators;
 
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.autoscaler.utils.LegacyConfigValues;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.configuration.DeploymentOptionsInternal;
@@ -154,12 +155,7 @@ public class FlinkConfMountDecorator extends AbstractKubernetesStepDecorator {
 
     /** Get properties map for the cluster-side after removal of some keys. */
     private List<String> getClusterSideConfData(Configuration flinkConfig) {
-        // For Flink versions that use the standard config we have to set the standardYaml flag in
-        // the Configuration object manually instead of simply cloning, otherwise it would simply
-        // inherit it from the base config (which would always be false currently).
-        Configuration clusterSideConfig =
-                new Configuration(useStandardYamlConfig(flinkConfig.get(FLINK_VERSION)));
-        clusterSideConfig.addAll(flinkConfig);
+        Configuration clusterSideConfig = new Configuration(flinkConfig);
         // Remove some configuration options that should not be taken to cluster side.
         clusterSideConfig.removeConfig(KubernetesConfigOptions.KUBE_CONFIG_FILE);
         clusterSideConfig.removeConfig(DeploymentOptionsInternal.CONF_DIR);
@@ -168,6 +164,11 @@ public class FlinkConfMountDecorator extends AbstractKubernetesStepDecorator {
         clusterSideConfig.removeConfig(TaskManagerOptions.BIND_HOST);
         clusterSideConfig.removeConfig(TaskManagerOptions.HOST);
 
+        if (!useStandardYamlConfig(flinkConfig.get(FLINK_VERSION))) {
+            return LegacyConfigValues.toMap(clusterSideConfig).entrySet().stream()
+                    .map(entry -> entry.getKey() + ": " + entry.getValue())
+                    .toList();
+        }
         validateConfigKeysForV2(clusterSideConfig);
 
         return ConfigurationUtils.convertConfigToWritableLines(clusterSideConfig, false);

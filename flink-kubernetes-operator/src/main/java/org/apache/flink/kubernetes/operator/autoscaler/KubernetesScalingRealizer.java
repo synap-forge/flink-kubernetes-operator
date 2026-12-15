@@ -20,6 +20,7 @@ package org.apache.flink.kubernetes.operator.autoscaler;
 import org.apache.flink.autoscaler.realizer.ScalingRealizer;
 import org.apache.flink.autoscaler.tuning.ConfigChanges;
 import org.apache.flink.autoscaler.tuning.MemoryTuning;
+import org.apache.flink.autoscaler.utils.LegacyConfigValues;
 import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.PipelineOptions;
@@ -197,19 +198,20 @@ public class KubernetesScalingRealizer
             return Map.of();
         }
         try {
-            return ConfigurationUtils.convertValue(value, Map.class, true);
+            return ConfigurationUtils.parseStringToMap(value);
         } catch (Exception e) {
             return Map.of();
         }
     }
 
     private static String toLegacyOverrideString(Map<String, String> overrides) {
-        return ConfigurationUtils.convertValue(overrides, String.class, false);
+        return LegacyConfigValues.format(overrides);
     }
 
     private static boolean parsesAsLegacyDialect(String value, Map<String, String> expected) {
         try {
-            return expected.equals(ConfigurationUtils.convertValue(value, Map.class, false));
+            return !value.stripLeading().startsWith("{")
+                    && expected.equals(ConfigurationUtils.parseStringToMap(value));
         } catch (Exception e) {
             return false;
         }

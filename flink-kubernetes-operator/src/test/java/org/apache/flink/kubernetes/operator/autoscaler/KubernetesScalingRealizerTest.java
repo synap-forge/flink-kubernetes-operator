@@ -19,7 +19,6 @@ package org.apache.flink.kubernetes.operator.autoscaler;
 
 import org.apache.flink.autoscaler.tuning.ConfigChanges;
 import org.apache.flink.configuration.ConfigurationUtils;
-import org.apache.flink.configuration.GlobalConfiguration;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
@@ -43,7 +42,6 @@ public class KubernetesScalingRealizerTest {
     @Test
     public void testApplyOverrides() {
         // Required to keep the test config context on legacy Flink YAML converters.
-        GlobalConfiguration.setStandardYaml(false);
 
         KubernetesJobAutoScalerContext ctx =
                 TestingKubernetesAutoscalerUtils.createContext("test", null);
@@ -65,27 +63,20 @@ public class KubernetesScalingRealizerTest {
 
     @Test
     public void testApplyOverridesUsesLegacyDialectWhenOperatorRunsStandardYaml() {
-        boolean previousDialect = GlobalConfiguration.isStandardYaml();
-        GlobalConfiguration.setStandardYaml(true);
-        try {
-            KubernetesJobAutoScalerContext ctx =
-                    TestingKubernetesAutoscalerUtils.createContext("test", null);
+        KubernetesJobAutoScalerContext ctx =
+                TestingKubernetesAutoscalerUtils.createContext("test", null);
 
-            new KubernetesScalingRealizer()
-                    .realizeParallelismOverrides(ctx, Map.of("a", "1", "b", "2"));
+        new KubernetesScalingRealizer()
+                .realizeParallelismOverrides(ctx, Map.of("a", "1", "b", "2"));
 
-            String overrides =
-                    ctx.getResource()
-                            .getSpec()
-                            .getFlinkConfiguration()
-                            .asFlatMap()
-                            .get(PipelineOptions.PARALLELISM_OVERRIDES.key());
-            Map<String, String> legacyParsed =
-                    ConfigurationUtils.convertValue(overrides, Map.class, false);
-            assertThat(legacyParsed).isEqualTo(Map.of("a", "1", "b", "2"));
-        } finally {
-            GlobalConfiguration.setStandardYaml(previousDialect);
-        }
+        String overrides =
+                ctx.getResource()
+                        .getSpec()
+                        .getFlinkConfiguration()
+                        .asFlatMap()
+                        .get(PipelineOptions.PARALLELISM_OVERRIDES.key());
+        Map<String, String> legacyParsed = ConfigurationUtils.parseStringToMap(overrides);
+        assertThat(legacyParsed).isEqualTo(Map.of("a", "1", "b", "2"));
     }
 
     @Test
@@ -132,7 +123,6 @@ public class KubernetesScalingRealizerTest {
     @Test
     public void testRealizeParallelismOverridesIsNoOpWhenSpecAlreadyMatches() {
         // Required to keep the test config context on legacy Flink YAML converters.
-        GlobalConfiguration.setStandardYaml(false);
 
         KubernetesJobAutoScalerContext ctx =
                 TestingKubernetesAutoscalerUtils.createContext("test", null);
@@ -163,7 +153,6 @@ public class KubernetesScalingRealizerTest {
     @Test
     public void testRealizeParallelismOverridesReappliesWhenSpecDrifted() {
         // Required to keep the test config context on legacy Flink YAML converters.
-        GlobalConfiguration.setStandardYaml(false);
 
         KubernetesJobAutoScalerContext ctx =
                 TestingKubernetesAutoscalerUtils.createContext("test", null);

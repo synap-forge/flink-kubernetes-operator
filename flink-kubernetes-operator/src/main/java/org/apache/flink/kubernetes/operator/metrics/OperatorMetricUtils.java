@@ -36,7 +36,8 @@ import org.apache.flink.runtime.metrics.DescriptiveStatisticsHistogram;
 import org.apache.flink.runtime.metrics.MetricRegistry;
 import org.apache.flink.runtime.metrics.MetricRegistryConfiguration;
 import org.apache.flink.runtime.metrics.MetricRegistryImpl;
-import org.apache.flink.runtime.metrics.ReporterSetup;
+import org.apache.flink.runtime.metrics.ReporterSetupBuilder;
+import org.apache.flink.runtime.metrics.filter.DefaultReporterFilters;
 import org.apache.flink.runtime.metrics.util.MetricUtils;
 
 import org.slf4j.Logger;
@@ -117,7 +118,10 @@ public class OperatorMetricUtils {
             Configuration configuration, PluginManager pluginManager) {
         return new MetricRegistryImpl(
                 MetricRegistryConfiguration.fromConfiguration(configuration, Long.MAX_VALUE),
-                ReporterSetup.fromConfiguration(configuration, pluginManager));
+                ReporterSetupBuilder.METRIC_SETUP_BUILDER.fromConfiguration(
+                        configuration,
+                        DefaultReporterFilters::metricsFromConfiguration,
+                        pluginManager));
     }
 
     public static Counter synchronizedCounter(Counter counter) {

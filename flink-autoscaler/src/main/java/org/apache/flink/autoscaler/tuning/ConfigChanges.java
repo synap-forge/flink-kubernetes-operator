@@ -17,9 +17,9 @@
 
 package org.apache.flink.autoscaler.tuning;
 
+import org.apache.flink.autoscaler.utils.LegacyConfigValues;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
-import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.configuration.FallbackKey;
 
 import lombok.Getter;
@@ -39,8 +39,7 @@ public class ConfigChanges {
     @Getter private final Set<String> removals = new HashSet<>();
 
     public <T> ConfigChanges addOverride(ConfigOption<T> configOption, T value) {
-        overrides.put(
-                configOption.key(), ConfigurationUtils.convertValue(value, String.class, false));
+        overrides.put(configOption.key(), LegacyConfigValues.format(value));
         return this;
     }
 

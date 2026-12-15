@@ -413,8 +413,8 @@ public class ConfigMapViewTest {
                                 case "create" -> create.get();
                                 case "toString" -> "mockResource";
                                 case "hashCode" -> System.identityHashCode(proxy);
-                                default -> throw new UnsupportedOperationException(
-                                        method.getName());
+                                default ->
+                                        throw new UnsupportedOperationException(method.getName());
                             };
                         });
     }

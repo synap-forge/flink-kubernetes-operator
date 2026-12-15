@@ -18,6 +18,7 @@
 package org.apache.flink.kubernetes.operator.utils;
 
 import org.apache.flink.configuration.ConfigOption;
+import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.CoreOptions;
 import org.apache.flink.configuration.FallbackKey;
@@ -71,6 +72,11 @@ import static org.apache.flink.kubernetes.operator.config.FlinkConfigBuilder.FLI
 
 /** Flink Utility methods used by the operator. */
 public class FlinkUtils {
+    private static final ConfigOption<String> LEGACY_JOB_GRAPHS_PATH =
+            ConfigOptions.key("high-availability.zookeeper.path.jobgraphs")
+                    .stringType()
+                    .defaultValue("/jobgraphs")
+                    .withDeprecatedKeys("recovery.zookeeper.path.jobgraphs");
 
     private static final Logger LOG = LoggerFactory.getLogger(FlinkUtils.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -241,7 +247,15 @@ public class FlinkUtils {
         try (var curator = ZooKeeperUtils.startCuratorFramework(conf, exception -> {})) {
             ZooKeeperUtils.deleteZNode(
                     curator.asCuratorFramework(),
-                    conf.get(HighAvailabilityOptions.HA_ZOOKEEPER_JOBGRAPHS_PATH));
+                    conf.get(
+                            conf.getOptional(FLINK_VERSION)
+                                            .filter(
+                                                    version ->
+                                                            version.isEqualOrNewer(
+                                                                    FlinkVersion.v2_0))
+                                            .isPresent()
+                                    ? HighAvailabilityOptions.HA_ZOOKEEPER_EXECUTION_PLANS_PATH
+                                    : LEGACY_JOB_GRAPHS_PATH));
         }
     }
 
@@ -340,8 +354,8 @@ public class FlinkUtils {
     }
 
     private static boolean isJobGraphKey(Map.Entry<String, String> entry) {
-        return entry.getKey().startsWith(Constants.JOB_GRAPH_STORE_KEY_PREFIX)
-                || entry.getKey().startsWith("executionPlan-");
+        return entry.getKey().startsWith("jobGraph-")
+                || entry.getKey().startsWith(Constants.EXECUTION_PLAN_STORE_KEY_PREFIX);
     }
 
     public static boolean isZookeeperHAActivated(Configuration configuration) {

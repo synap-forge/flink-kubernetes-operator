@@ -16,6 +16,17 @@
 # limitations under the License.
 ################################################################################
 
+# Published Flink release the operator is built against (GitHub Packages, flink-github-release profile).
+variable "FLINK_VERSION" {
+  default = "2.3.0-jdk25.2"
+}
+
+# Path of a Maven settings file with mirror + registry credentials (see tools/ci/write-maven-settings.sh).
+# It is handed to the build as the "maven_settings" BuildKit secret and never enters an image layer.
+variable "MAVEN_SETTINGS_FILE" {
+  default = ""
+}
+
 target "docker-metadata-action" {}
 
 target "bake-platform" {
@@ -28,5 +39,7 @@ target "bake-platform" {
   ]
   args = {
     SKIP_OS_UPDATE = false
+    FLINK_VERSION  = FLINK_VERSION
   }
+  secret = MAVEN_SETTINGS_FILE != "" ? ["id=maven_settings,src=${MAVEN_SETTINGS_FILE}"] : []
 }

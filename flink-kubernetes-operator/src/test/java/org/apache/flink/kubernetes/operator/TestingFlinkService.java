@@ -55,7 +55,6 @@ import org.apache.flink.kubernetes.operator.standalone.StandaloneKubernetesConfi
 import org.apache.flink.kubernetes.operator.utils.FlinkUtils;
 import org.apache.flink.runtime.client.DuplicateJobSubmissionException;
 import org.apache.flink.runtime.client.JobStatusMessage;
-import org.apache.flink.runtime.clusterframework.ApplicationStatus;
 import org.apache.flink.runtime.execution.ExecutionState;
 import org.apache.flink.runtime.jobmanager.HighAvailabilityMode;
 import org.apache.flink.runtime.jobmaster.JobResult;
@@ -362,7 +361,7 @@ public class TestingFlinkService extends AbstractFlinkService {
                     .serializedThrowable(new SerializedThrowable(jobFailedErr))
                     .netRuntime(1)
                     .accumulatorResults(new HashMap<>())
-                    .applicationStatus(ApplicationStatus.FAILED)
+                    .jobStatus(JobStatus.FAILED)
                     .build();
         }
 
