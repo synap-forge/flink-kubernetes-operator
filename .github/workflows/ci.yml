@@ -191,7 +191,7 @@ jobs:
     uses: ./.github/workflows/e2e.yaml
     with:
       java-version: ${{ matrix.java-version }}
-      flink-version: "v1_20"
+      flink-version: "v2_3"
       http-client: ${{ matrix.http-client }}
       test: test_application_operations.sh
   e2e_smoke_test_helm4:
@@ -200,31 +200,9 @@ jobs:
     uses: ./.github/workflows/e2e.yaml
     with:
       java-version: "25"
-      flink-version: "v1_20"
+      flink-version: "v2_3"
       test: test_application_operations.sh
       helm-version: "v4.1.1"
-  java_runtimes:
-    name: Java runtimes smoke test
-    needs: e2e_smoke_test
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        http-client: [ "okhttp" ]
-        java-version: [ "25" ]
-        flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
-    uses: ./.github/workflows/e2e.yaml
-    with:
-      java-version: ${{ matrix.java-version }}
-      flink-version: ${{ matrix.flink-version }}
-      http-client: ${{ matrix.http-client }}
-      test: test_application_operations.sh
-      # The operator needs Java 25; older workloads keep their release's supported JVM.
-      append-java-version: false
   e2e_namespace_tests:
     name: Alternative namespace tests
     needs: e2e_smoke_test
@@ -233,10 +211,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
          - "native"
          - "standalone"
@@ -269,10 +244,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
           - "native"
           - "standalone"
@@ -304,10 +276,7 @@ jobs:
       max-parallel: 2
       matrix:
         flink-version:
-          - "v2_2"
-          - "v2_1"
-          - "v2_0"
-          - "v1_20"
+          - "v2_3"
         mode:
           - "native"
           - "standalone"

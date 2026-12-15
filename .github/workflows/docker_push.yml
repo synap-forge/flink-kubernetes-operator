@@ -114,6 +114,8 @@ jobs:
         run: |
           set -euo pipefail
           CMD=(docker buildx bake
+            # buildx only reads secret files outside the repo when explicitly allowed.
+            --allow "fs.read=${MAVEN_SETTINGS_FILE}"
             -f .github/workflows/docker-bake.hcl
             -f "${{ steps.meta.outputs.bake-file }}"
             bake-platform
