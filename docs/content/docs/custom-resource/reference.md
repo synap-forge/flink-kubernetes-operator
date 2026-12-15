@@ -75,7 +75,7 @@ This serves as a full reference for the FlinkDeployment, FlinkSessionJob, FlinkS
 **Class**: org.apache.flink.kubernetes.operator.api.spec.CheckpointSpec
 
 **Description**: Spec for checkpoint state snapshots. This is an empty class, used to instruct the operator to
- trigger a checkpoint.
+trigger a checkpoint.
 
 
 ### ConfigObjectNode
