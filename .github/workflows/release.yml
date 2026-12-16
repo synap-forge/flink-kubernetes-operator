@@ -155,8 +155,11 @@ jobs:
             --secret "id=maven_settings,src=${MAVEN_SETTINGS_FILE}" \
             --build-arg "FLINK_VERSION=${FLINK_VERSION}" \
             --build-arg SKIP_OS_UPDATE=false .
-          java_line="$(docker run --rm --entrypoint java operator-smoke -version 2>&1 | head -1)"
-          echo "${java_line}"
+          # Read the whole output first: piping into `head -1` under pipefail makes docker run
+          # die with SIGPIPE (exit 141) whenever head exits before java finishes writing.
+          java_out="$(docker run --rm --entrypoint java operator-smoke -version 2>&1)"
+          java_line="$(head -n 1 <<<"${java_out}")"
+          echo "${java_out}"
           [[ "${java_line}" == *'"25'* ]] || { echo "::error::Expected Java 25, got: ${java_line}"; exit 1; }
           jars="$(docker run --rm --entrypoint sh operator-smoke -c 'ls /flink-kubernetes-operator/*.jar')"
           echo "${jars}"
