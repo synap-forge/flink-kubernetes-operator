@@ -1,0 +1,299 @@
+################################################################################
+#  Licensed to the Apache Software Foundation (ASF) under one
+#  or more contributor license agreements.  See the NOTICE file
+#  distributed with this work for additional information
+#  regarding copyright ownership.  The ASF licenses this file
+#  to you under the Apache License, Version 2.0 (the
+#  "License"); you may not use this file except in compliance
+#  with the License.  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+# limitations under the License.
+################################################################################
+
+# Manual release (CD) of the Java 25 operator: one multi-arch image and the Helm chart, both on GHCR.
+# CI stays separate: this workflow refuses to run unless CI already passed on the exact commit.
+# The operator and the webhook run from the same image (the entrypoint argument selects which).
+#
+# One-time setup, otherwise the push fails with "permission_denied: read_package":
+#   the GHCR package "flink-kubernetes-operator" (and later "charts/flink-kubernetes-operator") must be
+#   linked to this repository with the Write role (package settings -> Manage Actions access).
+# Reviewers: create the GitHub environment "operator-release" and add required reviewers; the tagging and
+#   the chart publication wait for that approval.
+name: "Release Java 25 operator image and Helm chart"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version: image tag, chart version and appVersion (SemVer, e.g. 1.17.0-jdk25.1)"
+        required: true
+        type: string
+      flink_version:
+        description: "Published Flink release (GitHub Packages) the operator is built against"
+        required: false
+        default: "2.3.0-jdk25.2"
+        type: string
+      publish:
+        description: "Push to GHCR. Leave off for a dry run: build both architectures and smoke-test, publish nothing."
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: operator-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/flink-kubernetes-operator
+  CHART_REPO: ghcr.io/${{ github.repository_owner }}/charts
+
+jobs:
+  gate:
+    name: Gate (main branch, green CI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate inputs and ref
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Releases run from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
+          if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::version must be SemVer, for example 1.17.0-jdk25.1 (got '${VERSION}')."
+            exit 1
+          fi
+
+      - name: Require a successful CI run on this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          passed="$(gh run list -R "${GITHUB_REPOSITORY}" --workflow ci.yml --commit "${GITHUB_SHA}" \
+            --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')"
+          if [[ "${passed}" -lt 1 ]]; then
+            echo "::error::No successful 'Flink Kubernetes Operator CI' run found for ${GITHUB_SHA}. Let CI pass on this commit first."
+            exit 1
+          fi
+          echo "CI passed on ${GITHUB_SHA} (${passed} successful run(s))."
+
+  image:
+    name: Image (${{ matrix.arch }})
+    needs: gate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Prepare Maven settings for the Flink release registry
+        id: maven-settings
+        env:
+          FLINK_PACKAGES_USER: ${{ vars.FLINK_PACKAGES_USER || github.actor }}
+          FLINK_PACKAGES_TOKEN: ${{ secrets.FLINK_PACKAGES_READ_TOKEN || github.token }}
+        run: |
+          tools/ci/write-maven-settings.sh "${RUNNER_TEMP}/maven-settings.xml"
+          echo "file=${RUNNER_TEMP}/maven-settings.xml" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up the Docker builder
+        run: |
+          docker buildx create --name builder --use || docker buildx use builder
+          docker buildx inspect --bootstrap
+
+      - name: Log in to GHCR
+        if: ${{ inputs.publish }}
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          echo "${REGISTRY_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Preflight, check push access before the long build
+        if: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          # An untagged, digest-only empty image: fails in seconds when the package is not linked to this repo.
+          printf 'FROM scratch\nLABEL org.opencontainers.image.description="push preflight"\n' \
+            | docker buildx build --provenance=false --sbom=false \
+                --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" -
+
+      - name: Build and smoke-test the image
+        env:
+          FLINK_VERSION: ${{ inputs.flink_version }}
+          MAVEN_SETTINGS_FILE: ${{ steps.maven-settings.outputs.file }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${PLATFORM}" --load -t operator-smoke \
+            --provenance=false --sbom=false \
+            --secret "id=maven_settings,src=${MAVEN_SETTINGS_FILE}" \
+            --build-arg "FLINK_VERSION=${FLINK_VERSION}" \
+            --build-arg SKIP_OS_UPDATE=false .
+          java_line="$(docker run --rm --entrypoint java operator-smoke -version 2>&1 | head -1)"
+          echo "${java_line}"
+          [[ "${java_line}" == *'"25'* ]] || { echo "::error::Expected Java 25, got: ${java_line}"; exit 1; }
+          jars="$(docker run --rm --entrypoint sh operator-smoke -c 'ls /flink-kubernetes-operator/*.jar')"
+          echo "${jars}"
+          for want in flink-kubernetes-operator- flink-kubernetes-webhook- flink-kubernetes-standalone-; do
+            grep -q "${want}" <<<"${jars}" || { echo "::error::Missing ${want}*.jar in the image"; exit 1; }
+          done
+
+      - name: Push the image by digest (not tagged yet)
+        if: ${{ inputs.publish }}
+        env:
+          FLINK_VERSION: ${{ inputs.flink_version }}
+          MAVEN_SETTINGS_FILE: ${{ steps.maven-settings.outputs.file }}
+          PLATFORM: ${{ matrix.platform }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${PLATFORM}" \
+            --provenance=false --sbom=false \
+            --secret "id=maven_settings,src=${MAVEN_SETTINGS_FILE}" \
+            --build-arg "FLINK_VERSION=${FLINK_VERSION}" \
+            --build-arg SKIP_OS_UPDATE=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${REVISION}" \
+            --metadata-file "${RUNNER_TEMP}/metadata.json" \
+            --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" .
+          mkdir -p "${RUNNER_TEMP}/digests"
+          jq -r '."containerimage.digest"' "${RUNNER_TEMP}/metadata.json" > "${RUNNER_TEMP}/digests/${{ matrix.arch }}"
+          cat "${RUNNER_TEMP}/digests/${{ matrix.arch }}"
+
+      - name: Upload the digest
+        if: ${{ inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Tag the multi-arch image and publish the chart
+    if: ${{ inputs.publish }}
+    needs: image
+    runs-on: ubuntu-latest
+    environment: operator-release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Download the per-architecture digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          echo "${REGISTRY_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          echo "${REGISTRY_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Create and verify the multi-arch index
+        id: index
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          amd64="$(cat "${RUNNER_TEMP}/digests/amd64")"
+          arm64="$(cat "${RUNNER_TEMP}/digests/arm64")"
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${IMAGE}@${amd64}" "${IMAGE}@${arm64}"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' > "${RUNNER_TEMP}/index.json"
+          index="$(jq -r '.digest' "${RUNNER_TEMP}/index.json")"
+          platforms="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --raw \
+            | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')"
+          echo "index=${index}  platforms=${platforms}"
+          [[ "${platforms}" == "linux/amd64,linux/arm64" ]] || { echo "::error::Index must hold linux/amd64 and linux/arm64, got: ${platforms}"; exit 1; }
+          {
+            echo "digest=${index}"
+            echo "amd64=${amd64}"
+            echo "arm64=${arm64}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Package the chart pinned to that image digest
+        id: chart
+        env:
+          VERSION: ${{ inputs.version }}
+          INDEX_DIGEST: ${{ steps.index.outputs.digest }}
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/chart"
+          mkdir -p "${work}"
+          cp -R helm/flink-kubernetes-operator "${work}/"
+          values="${work}/flink-kubernetes-operator/values.yaml"
+          sed -i -E \
+            -e "s|^(  repository: ).*|\1${IMAGE}|" \
+            -e "s|^(  tag: ).*|\1${VERSION}|" \
+            -e "s|^(  digest: ).*|\1\"${INDEX_DIGEST}\"|" "${values}"
+          grep -nE '^  (repository|tag|digest):' "${values}"
+          helm lint "${work}/flink-kubernetes-operator"
+          helm package "${work}/flink-kubernetes-operator" --version "${VERSION}" --app-version "${VERSION}" -d "${work}/out"
+          helm push "${work}/out/flink-kubernetes-operator-${VERSION}.tgz" "oci://${CHART_REPO}" 2>&1 | tee "${work}/push.txt"
+          chart_digest="$(sed -n 's/^Digest: //p' "${work}/push.txt" | tail -1)"
+          echo "digest=${chart_digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Write the release manifest
+        env:
+          VERSION: ${{ inputs.version }}
+          FLINK_VERSION: ${{ inputs.flink_version }}
+          INDEX_DIGEST: ${{ steps.index.outputs.digest }}
+          AMD64_DIGEST: ${{ steps.index.outputs.amd64 }}
+          ARM64_DIGEST: ${{ steps.index.outputs.arm64 }}
+          CHART_DIGEST: ${{ steps.chart.outputs.digest }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg version "${VERSION}" --arg flink "${FLINK_VERSION}" --arg sha "${GITHUB_SHA}" \
+            --arg image "${IMAGE}" --arg index "${INDEX_DIGEST}" --arg amd64 "${AMD64_DIGEST}" --arg arm64 "${ARM64_DIGEST}" \
+            --arg chart "${CHART_REPO}/flink-kubernetes-operator" --arg chart_digest "${CHART_DIGEST}" \
+            '{version: $version, flinkVersion: $flink, sourceCommit: $sha,
+              image: {repository: $image, indexDigest: $index, platforms: {"linux/amd64": $amd64, "linux/arm64": $arm64}},
+              chart: {repository: $chart, version: $version, digest: $chart_digest}}' \
+            | tee "${RUNNER_TEMP}/release-manifest.json"
+          {
+            echo "### Operator release ${VERSION}"
+            echo
+            echo "- Image: \`${IMAGE}@${INDEX_DIGEST}\` (linux/amd64, linux/arm64)"
+            echo "- Chart: \`oci://${CHART_REPO}/flink-kubernetes-operator\` ${VERSION} (\`${CHART_DIGEST}\`)"
+            echo "- Flink: ${FLINK_VERSION}, source commit ${GITHUB_SHA}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload the release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/release-manifest.json
+          if-no-files-found: error
